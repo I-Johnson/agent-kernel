@@ -1,0 +1,54 @@
+name: agent-kernel
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kernel
+      POSTGRES_PASSWORD: kernel
+      POSTGRES_DB: agent_kernel
+    ports:
+      - "5433:5432" # 5433 on the host to stay out of the way of a local postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kernel -d agent_kernel"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  engine:
+    build:
+      context: .
+      target: dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://kernel:kernel@postgres:5432/agent_kernel
+      TEST_DATABASE_URL: postgres://kernel:kernel@postgres:5432/agent_kernel_test
+      PYTHONPATH: /app/src
+    volumes:
+      # Source is mounted so edits are live; .venv stays baked into the image.
+      - ./src:/app/src
+      - ./tests:/app/tests
+      - ./migrations:/app/migrations
+      - ./pyproject.toml:/app/pyproject.toml:ro
+    # No restart policy: a killed engine stays dead until it is brought back by
+    # hand, which is what the crash-recovery demo requires.
+    restart: "no"
+
+  # Started only with: docker compose --profile obs up
+  jaeger:
+    image: jaegertracing/all-in-one:1.62
+    profiles: ["obs"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686" # UI
+      - "4317:4317" # OTLP gRPC
+
+volumes:
+  pgdata:

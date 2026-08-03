@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build engine image
+        run: docker compose build engine
+
+      - name: Start postgres
+        run: docker compose up -d --wait postgres
+
+      - name: Lint
+        run: docker compose run --rm engine ruff check .
+
+      - name: Typecheck
+        run: docker compose run --rm engine mypy
+
+      - name: Migrate
+        run: docker compose run --rm engine python -m agent_kernel.store.migrate
+
+      - name: Test
+        run: docker compose run --rm engine pytest
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
